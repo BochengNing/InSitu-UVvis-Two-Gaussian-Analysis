@@ -1,0 +1,240 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>In situ absorption · PM6:L8-BO</title>
+<style>
+* { box-sizing: border-box }
+body { margin:0; background:#f3f6f7; color:#193347; font:15px/1.5 system-ui,sans-serif }
+main { max-width:1180px; padding:18px; margin:auto }
+header, section { background:#fff; padding:22px 26px; margin:15px 0; border:1px solid #dae3e7; border-radius:10px }
+header { border-top:4px solid #087b70 }
+h1,h2,h3,p { margin:4px 0 12px }
+h1 { font-size:27px } h2 { font-size:20px } h3 { font-size:16px }
+small,p { color:#506779 }
+.tag { color:#007369; font-size:13px; font-weight:700; letter-spacing:1.3px }
+table, #time, #details { font-variant-numeric:tabular-nums }
+table { border-collapse:collapse; width:100%; white-space:nowrap; font-size:14px }
+td,th { padding:8px; text-align:right; border-bottom:1px solid #e1eaec }
+th { background:#eaf3f4 } td:first-child, th:first-child { text-align:left }
+.selected, #details { background:#edf6f6 }
+button,select { font:inherit; font-size:14px; background:#fff; color:#125580; border:1px solid #adc4d0; border-radius:5px; padding:5px 10px; cursor:pointer }
+button:hover { background:#eaf5f7 }
+button.primary { background:#006c66; color:white }
+button.primary:hover { background:#00584f }
+.row { display:flex; gap:10px; flex-wrap:wrap; align-items:center; margin:8px 0 }
+.bar { position:sticky; top:0; background:#173c4c; color:white; padding:10px 16px; border-radius:7px; z-index:1 }
+.bar #stage { margin-left:auto; font-size:14px }
+#slider { flex:1; min-width:140px; accent-color:#087b70 }
+#time { min-width:180px; text-align:right }
+#details { margin:12px 0; padding:10px; border-left:4px solid #087b70 }
+#warning { color:#984a16 }
+#plots { display:grid; grid-template-columns:1fr 1fr; gap:14px }
+article { min-width:0; border:1px solid #dbe6eb; border-radius:6px; padding:12px }
+svg { display:block; width:100%; font-variant-numeric:tabular-nums }
+#plots svg { cursor:crosshair }
+.legend { font-size:13px; font-weight:500 }
+@media(max-width:760px) {
+  #plots { grid-template-columns:1fr }
+  header,section { padding:12px }
+  main { padding:6px }
+  h1 { font-size:22px }
+  .bar { position:relative }
+  .bar #stage { margin-left:0 }
+}
+@media print { .bar { position:relative } article { break-inside:avoid } }
+</style>
+</head>
+<body>
+<main>
+<header>
+  <div class="tag">PM6:L8-BO &nbsp; / &nbsp; IN SITU UV–VIS</div>
+  <h1>Two-Gaussian analysis of film formation</h1>
+  <p>Each fit uses all recorded frames for one processing condition. The maximum width of M and the end of stage III are separate quantities.</p>
+  <div id="summary" style="overflow-x:auto"></div>
+</header>
+<nav class="row bar">
+  <label>Film <select id="group"><option>HT</option><option>RT</option><option>RT-VA</option></select></label>
+  <label>Plot range <select id="range"><option>Full recording</option><option>Stages II–III and vicinity</option><option>RT · 20–33 s</option></select></label>
+  <span id="stage"></span>
+</nav>
+<section>
+  <h2>01 &nbsp; Measured and fitted spectra</h2>
+  <div class="row">
+    <button id="prev" aria-label="Previous frame">−1</button>
+    <input type="range" min="0" id="slider" aria-label="Select frame">
+    <button id="next" aria-label="Next frame">+1</button>
+    <strong id="time"></strong>
+  </div>
+  <div id="jump" class="row"></div>
+  <div id="spec"></div><div id="res"></div>
+  <button class="primary" id="framecsv">Download frame CSV</button>
+  <div id="details"></div><div id="warning"></div>
+  <small>The fit sums M, S, the baseline A and the initial correction cR₀. The area share of S uses only the recorded wavelength interval.</small>
+</section>
+<section>
+  <h2>02 &nbsp; Changes during drying</h2>
+  <p>Click a plot to select a frame above. Blue and gold shading mark stages II and III. The measured maximum uses a smoothed trace for peak location only. Each CSV covers the selected time range.</p>
+  <div id="plots"></div>
+</section>
+</main>
+<script type="application/json" id="source">__PAYLOAD__</script>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const {data, rows} = JSON.parse($("source").textContent);
+const fmt = (v, digits=2) => v.toFixed(digits);
+const teal = "#00786d", orange = "#b74921", ink = "#233c52", grey = "#687d91";
+const fwhm = 2.354820045;
+let film, group;
+
+const headings = ["Film", "Frames", "Decay start (s)", "End (s)", "Max M FWHM (nm)", "Time of max (s)", "RMSE (mAU)"];
+$("summary").innerHTML = "<table><thead><tr>" + headings.map(v => "<th>"+v+"</th>").join("") +
+  "</tr></thead><tbody>" + rows.map(r => "<tr>" + [r[0], r[1], ...r.slice(2,7).map(v => fmt(v,3))]
+  .map(v => "<td>"+v+"</td>").join("") + "</tr>").join("") + "</tbody></table>";
+
+// Export the same data arrays used to draw the charts.
+function download(name, columns) {
+  const headers = Object.keys(columns);
+  const values = Object.values(columns);
+  const lines = Array.from(values[0], (_, i) => values.map(v => v[i]).join(","));
+  const blob = new Blob(["\uFEFF" + [headers.join(","), ...lines].join("\r\n")], {type:"text/csv;charset=utf-8"});
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = name + ".csv";
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1500);
+}
+
+function chart(el, x, series, unit, spectrum=false) {
+  const W = spectrum ? 1040 : 506;
+  const H = spectrum ? (unit === "AU" ? 292 : 166) : 222;
+  const L = 56, R = W-12, T = 14, F = H-32;
+  let low = Math.min(...series.map(q => Math.min(...q[1])));
+  let high = Math.max(...series.map(q => Math.max(...q[1])));
+  const pad = (high-low)*0.08 || 0.01;
+  low -= pad;
+  high += pad;
+  const X = v => L+(R-L)*(v-x[0])/(x.at(-1)-x[0]);
+  const Y = v => F-(v-low)*(F-T)/(high-low);
+  let svg = '<svg viewBox="0 0 '+W+' '+H+'"><g font-size="12" fill="#496373">';
+  if (!spectrum) {
+    const [a,b,c] = film.stage;
+    for (const [start,end,color] of [[a,b,"#e2f0f2"],[b,c,"#faf0d9"]]) {
+      const left = Math.max(L,X(start)), width = Math.max(0,Math.min(R,X(end))-left);
+      svg += '<rect x="'+left+'" y="'+T+'" width="'+width+'" height="'+(F-T)+'" fill="'+color+'"/>';
+    }
+  }
+  for (let i=0; i<=4; i++) {
+    const v = low+(high-low)*i/4, u = x[0]+(x.at(-1)-x[0])*i/4;
+    const anchor = i===4 ? "end" : i===0 ? "start" : "middle";
+    svg += '<path d="M'+L+' '+Y(v)+'H'+R+'" stroke="#dde6ea"/>';
+    svg += '<text x="'+(L-6)+'" y="'+(Y(v)+4)+'" text-anchor="end">'+fmt(v,high-low<3?3:1)+'</text>';
+    svg += '<text x="'+X(u)+'" y="'+(F+18)+'" text-anchor="'+anchor+'">'+fmt(u,spectrum?0:1)+'</text>';
+  }
+  for (const [label,values,color,dash] of series) {
+    const points = x.map((u,i) => fmt(X(u))+","+fmt(Y(values[i]))).join(" ");
+    svg += '<polyline fill="none" stroke="'+color+'" stroke-width="1.6" stroke-dasharray="'+(dash||"none")+'" points="'+points+'"/>';
+  }
+  const key = series.map(([name,values,color,dash]) =>
+    '<span style="color:'+color+'">'+(dash?"┄ ":"━ ")+name+'</span>').join("");
+  el.innerHTML = '<div class="row legend">'+key+'<small>'+unit+' · '+(spectrum?"Wavelength (nm)":"Time (s)")+'</small></div>'+svg+'</g></svg>';
+  if (!spectrum) el.querySelector("svg").onclick = event => {
+    const rect = event.currentTarget.getBoundingClientRect();
+    const ratio = ((event.clientX-rect.left)*W/rect.width-L)/(R-L);
+    go(x[0]+(x.at(-1)-x[0])*Math.min(1,Math.max(0,ratio)));
+  };
+}
+
+function go(t) {
+  $("slider").value = film.t.reduce((k,v,i) => Math.abs(v-t)<Math.abs(film.t[k]-t) ? i : k,0);
+  frame();
+}
+
+function frame() {
+  const i = Number($("slider").value), t = film.t[i], x = film.x, n = x.length;
+  const y = film.mat.slice(i*n,(i+1)*n), fit = film.fit, p = fit.p[i];
+  const gaussian = k => x.map(v => p[k]*Math.exp(-0.5*((v-p[k+1])/p[k+2])**2));
+  const m = gaussian(0), s = gaussian(3), a = x.map(() => p[6]);
+  const r = film.ref.map(v => v*fit.c[i]);
+  const total = m.map((v,j) => v+s[j]+a[j]+r[j]);
+  const residual = total.map((v,j) => (y[j]-v)*1000);
+  $("time").textContent = fmt(t)+" s · Frame "+(i+1)+" / "+film.t.length;
+  chart($("spec"),x,[["Measured",y,ink],["Fit",total,orange,"6 4"],["M",m,"#3263ac"],
+    ["S",s,teal],["A",a,grey,"4 3"],["cR₀",r,"#8465a5"]],"AU",true);
+  chart($("res"),x,[["Measured − fit",residual,teal]],"mAU",true);
+  $("details").textContent = "M center "+fmt(p[1])+" nm  ·  M FWHM "+fmt(p[2]*fwhm)+
+    " nm  ·  S area "+fmt(fit.share[i])+"%  ·  c = "+fmt(fit.c[i],3)+"  ·  RMSE "+fmt(fit.error[i])+" mAU";
+  $("warning").textContent = p[3]<1e-6 ? "S is negligible. Its center and width are poorly determined." :
+    p[4]<x[0] ? "The S center lies below the measured range. Only the long-wavelength side is observed." : "";
+  $("framecsv").onclick = () => download(group+"_frame_"+(i+1), {
+    group:x.map(()=>group), frame:x.map(()=>i+1), time_s:x.map(()=>t), wavelength_nm:x,
+    measured_AU:y, fit_AU:total, M_AU:m, S_AU:s, A_AU:a, cR0_AU:r, residual_mAU:residual
+  });
+}
+
+function trajectories() {
+  const f = film.fit, mode = $("range").selectedIndex;
+  const from = mode===2 ? 20 : mode===1 ? film.stage[0]*0.86 : 0;
+  const to = mode===2 ? 33 : mode===1 ? film.stage[2]*1.09 : film.t.at(-1);
+  const first = film.t.findIndex(v => v>=from), end = film.t.findLastIndex(v => v<=to)+1;
+  const sub = v => v.slice(first,end), x = sub(film.t);
+  const par = (k,factor=1) => f.p.map(p => p[k]*factor);
+  const definitions = [
+    ["M center","nm","M_center_nm",par(1)], ["M FWHM","nm","M_FWHM_nm",par(2,fwhm)],
+    ["S area share","%","S_percent",f.share], ["Correction weight","Relative","c",f.c],
+    ["M height","AU","M_height_AU",par(0)], ["S height","AU","S_height_AU",par(3)],
+    ["S center","nm","S_center_nm",par(4)], ["S FWHM","nm","S_FWHM_nm",par(5,fwhm)],
+    ["Full-spectrum RMSE","mAU","rmse_mAU",f.error], ["Baseline","AU","A_AU",par(6)],
+    ["Opposing changes over 20 frames","mAU","opposite_mAU",f.cancel]
+  ];
+  $("plots").replaceChildren();
+  for (const [title,unit,key,values] of definitions) {
+    const card = document.createElement("article");
+    card.innerHTML = "<h3>"+title+"</h3><div></div><button>Download CSV</button>";
+    $("plots").append(card);
+    const sets = [[group,sub(values),teal]], columns = {time_s:x, [key]:sub(values)};
+    if (key==="M_center_nm") {
+      columns.measured_max_nm = sub(film.raw);
+      sets.unshift(["Measured maximum",columns.measured_max_nm,grey]);
+    }
+    chart(card.querySelector("div"),x,sets,unit);
+    card.querySelector("button").onclick = () => download(group+"_"+key,columns);
+  }
+}
+
+function selectFilm() {
+  group = $("group").value;
+  film = data[group];
+  if (!film.mat) film.mat = new Float64Array(Uint8Array.from(atob(film.y),s => s.charCodeAt(0)).buffer);
+  document.querySelectorAll("tbody tr").forEach(row => row.classList.toggle("selected",row.cells[0].textContent===group));
+  $("range").options[2].disabled = group!=="RT";
+  $("range").selectedIndex = 0;
+  $("slider").max = film.t.length-1;
+  $("stage").textContent = "Stage III ends at "+fmt(film.stage[2])+" s";
+  $("jump").replaceChildren();
+  const peakIndex = film.fit.p.reduce((k,p,j) => p[2]>film.fit.p[k][2] ? j : k,0);
+  const times = [["Start",0],["0.30 s",0.3],["End I",film.stage[0]],["End II",film.stage[1]],
+    ["End III",film.stage[2]],["Max M FWHM",film.t[peakIndex]],["Last frame",film.t.at(-1)]];
+  for (const [label,t] of times) {
+    const button = document.createElement("button");
+    button.textContent = label;
+    button.title = "Nearest frame to "+fmt(t)+" s";
+    button.onclick = () => go(t);
+    $("jump").append(button);
+  }
+  trajectories();
+  go(film.stage[1]);
+}
+$("prev").onclick = () => { $("slider").stepDown(); frame(); };
+$("next").onclick = () => { $("slider").stepUp(); frame(); };
+$("slider").oninput = frame;
+$("group").onchange = selectFilm;
+$("range").onchange = trajectories;
+selectFilm();
+</script>
+</body>
+</html>
